@@ -52,11 +52,6 @@ A modelagem do NassauTickets contempla diagramas que representam o funcionamento
 
 ## Como executar o projeto
 
-
-Assim, no GitHub vai aparecer bonitinho:
-
-**🚀 Como executar**
-
 **1. Clonar o repositório**
 ```bash
 git clone https://github.com/EllenSalgado2028/nassauTickets.git
