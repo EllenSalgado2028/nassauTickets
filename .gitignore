@@ -163,3 +163,12 @@ ENV/
 .pytest_cache/
 .coverage
 htmlcov/
+# Arquivos locais do SQLite
+backend/*.db
+backend/*.db-shm
+backend/*.db-wal
+
+# Ambiente Python
+backend/venv/
+backend/__pycache__/
+
