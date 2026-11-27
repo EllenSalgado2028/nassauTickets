@@ -141,3 +141,25 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+# Ambientes virtuais
+venv/
+.venv/
+ENV/
+
+# Banco de dados local
+*.db
+*.sqlite
+*.sqlite3
+
+# Testes Python
+.pytest_cache/
+.coverage
+htmlcov/
