@@ -1,86 +1,196 @@
 # NassauTickets
 
-## Sobre o projeto
+Sistema de gerenciamento de tickets para controle de atendimento em laboratório clínico.
 
-O **NassauTickets** é um sistema de gerenciamento de filas e atendimento, desenvolvido com o objetivo de organizar a emissão e a chamada de senhas, facilitar o trabalho dos atendentes e tornar o processo de atendimento mais eficiente.
-
-O sistema permite acompanhar o fluxo das senhas, controlar os atendimentos e registrar as ocorrências durante o processo.
-
-## Objetivo
-
-Desenvolver uma solução que facilite o gerenciamento de filas, organize a ordem de atendimento e permita o acompanhamento das senhas emitidas, contribuindo para a organização e a eficiência do serviço.
-
-## Funcionalidades
-
-- Emissão de senhas para atendimento.
-- Organização das senhas em filas.
-- Gerenciamento de prioridades.
-- Chamada de senhas pelos atendentes.
-- Registro dos atendimentos realizados.
-- Registro de não comparecimento.
-- Acompanhamento do status das senhas.
-- Geração de relatórios de atendimento.
+O NassauTickets permite organizar a emissão de senhas, a fila de atendimento e o registro das atividades realizadas pelos atendentes.
 
 ## Tecnologias utilizadas
 
+### Frontend
+- React
 - JavaScript
-- React19
-- React DOM
-- Lucide React
-  
-## Modelagem do sistema
+- Vite
+- HTML
+- CSS
 
-A modelagem do NassauTickets contempla diagramas que representam o funcionamento e a estrutura do sistema, incluindo:
+### Backend
+- Python
+- Flask
+- Flask-Cors
+- Requests
 
-- Diagrama de casos de uso.
-- Diagrama de atividades.
-- Diagrama de sequência.
-- Diagrama de classes.
-- Diagrama de máquina de estados.
-- Modelo Entidade-Relacionamento (MER).
-- Diagrama Entidade-Relacionamento (DER).
+### Banco de dados
+- SQLite
 
-## Equipe de desenvolvimento
+## Estrutura do projeto
 
-| Integrante | Função | Matrícula |
-|---|---|---|
-| Adrienne Ellen Salgado | Scrum Master | 01794945 |
-| Evelyn Aline Nunes Mineo | Documentador | 01824704 |
-| Mateus Enrique | Desenvolvedor Interface | 01846550 |
-| Marcus Vinicios Souza de Pablo | Documentador | 01846641 |
-| Flavio José Rego da Silva Júnior | Desenvolvedor Lógica | 01790691 |
+```text
+nassauTickets/
+├── backend/
+│   ├── app.py
+│   ├── database.py
+│   ├── requirements.txt
+│   └── nassau_tickets.db
+│
+├── frontend/
+│   ├── src/
+│   ├── public/
+│   ├── package.json
+│   └── vite.config.js
+│
+└── README.md
+```
+
+## Funcionalidades previstas
+
+- Emissão de tickets para atendimento.
+- Classificação de tickets por prioridade.
+- Organização da fila de atendimento.
+- Chamada e repetição de chamada de tickets.
+- Registro de atendimento realizado.
+- Registro de não comparecimento.
+- Identificação de atendentes.
+- Exibição de painel de chamadas.
+- Registro de informações para auditoria.
+- Armazenamento dos dados em banco SQLite.
+
+## Tipos de tickets
+
+| Código | Tipo |
+|---|---|
+| SP | Atendimento prioritário |
+| SG | Atendimento geral |
+| SE | Retirada de resultados de exames |
+
+## Requisitos para execução
+
+- Python 3.14 ou versão compatível com as dependências do projeto.
+- Node.js e npm.
+- Git.
+- DB Browser for SQLite (opcional, para visualizar o banco de dados).
 
 ## Como executar o projeto
 
-**1. Clonar o repositório**
+### 1. Clonar o repositório
+
 ```bash
 git clone https://github.com/EllenSalgado2028/nassauTickets.git
 ```
 
-**2. Entrar na pasta do projeto**
+### 2. Acessar a branch de desenvolvimento
+
 ```bash
 cd nassauTickets
+git checkout dev
 ```
 
-**3. Acessar o frontend**
+### 3. Configurar o backend
+
+No terminal, acesse a pasta principal do projeto e execute:
+
+```bash
+py -3.14 -m pip install -r backend/requirements.txt
+```
+
+### 4. Iniciar o backend
+
+```bash
+py -3.14 backend/app.py
+```
+
+O backend será disponibilizado em:
+
+```text
+http://127.0.0.1:5000
+```
+
+### 5. Verificar a API
+
+Acesse no navegador:
+
+```text
+http://127.0.0.1:5000/api/health
+```
+
+Resposta esperada:
+
+```json
+{
+  "mensagem": "API NassauTickets em funcionamento"
+}
+```
+
+### 6. Configurar o frontend
+
+Abra outro terminal e acesse a pasta frontend:
+
 ```bash
 cd frontend
 ```
 
-**4. Instalar as dependências**
+Instale as dependências:
+
 ```bash
 npm install
 ```
 
-**5. Executar o projeto**
+### 7. Iniciar o frontend
+
 ```bash
 npm run dev
 ```
 
-## Status do projeto
+O Vite apresentará o endereço local para acessar a interface no navegador, normalmente:
 
-O projeto encontra-se em desenvolvimento, com a implementação do frontend e a elaboração da documentação, modelagem e estrutura do sistema.
+```text
+http://localhost:5173
+```
 
-## Instituição
+## Banco de dados
 
-UNINASSAU — Centro Universitário Maurício de Nassau.
+O projeto utiliza SQLite.
+
+O arquivo do banco de dados é criado na pasta backend:
+
+```text
+backend/nassau_tickets.db
+```
+
+As tabelas armazenam informações relacionadas a:
+
+- Senhas e tickets.
+- Usuários.
+- Chamadas de atendimento.
+- Auditoria.
+- Controle da fila.
+
+O banco pode ser visualizado utilizando o DB Browser for SQLite.
+
+## Regras de atendimento
+
+- A emissão e as chamadas de tickets devem respeitar o horário de funcionamento definido no projeto.
+- O atendimento pode ser concluído após o encerramento do horário de emissão.
+- O painel apresenta os últimos tickets chamados.
+- O sistema registra as chamadas e os atendimentos realizados.
+- O fluxo de prioridades segue as regras estabelecidas na especificação do projeto.
+
+## Segurança e privacidade
+
+O projeto considera princípios de segurança de software e proteção de dados pessoais, incluindo:
+
+- Controle de acesso para atendentes.
+- Registro de atividades de atendimento.
+- Proteção de informações pessoais.
+- Considerações relacionadas à Lei Geral de Proteção de Dados (LGPD).
+
+## Desenvolvimento
+
+O projeto está sendo desenvolvido como atividade acadêmica do curso de Sistemas de Informação.
+
+A branch `dev` é utilizada para desenvolvimento e atualização das funcionalidades antes da integração com a branch principal.
+
+## Repositório
+
+GitHub: https://github.com/EllenSalgado2028/nassauTickets
+
+Branch de desenvolvimento: `dev`
