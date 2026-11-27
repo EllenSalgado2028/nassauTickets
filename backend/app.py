@@ -3,43 +3,106 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 from datetime import datetime
 import requests
+import json
+
+from database import conectar, inicializar_banco
+
 
 app = Flask(__name__)
 CORS(app)
 
-# Dados temporários: nesta primeira versão ficam na memória.
-fila = [
-    {
-        "ticket": "SG001",
-        "name": "Maria Santos",
-        "type": "Exame de sangue",
-        "priority": "SG",
-        "status": "AGUARDANDO"
-    },
-    {
-        "ticket": "SP001",
-        "name": "Pedro Lima",
-        "type": "Consulta",
-        "priority": "SP",
-        "status": "AGUARDANDO"
-    }
-]
-
-current = None
-historico = []
-contadores = {"SP": 1, "SG": 1, "SE": 0}
+# Garante que as tabelas existam antes de iniciar a API.
+inicializar_banco()
 
 
-def gerar_senha(prioridade):
-    contadores[prioridade] += 1
-    return f"{prioridade}{contadores[prioridade]:03d}"
+def agora():
+    return datetime.now().isoformat()
 
 
-def registrar_historico(atendimento, status):
-    registro = atendimento.copy()
-    registro["status"] = status
-    registro["finalizado_em"] = datetime.now().isoformat()
-    historico.append(registro)
+def serializar_senha(registro):
+    if registro is None:
+        return None
+
+    senha = dict(registro)
+
+    # Mantém o nome do campo utilizado pela versão anterior
+    # do backend e pela comunicação com o frontend.
+    senha["ultima_chamada"] = senha.get("chamada_em")
+
+    return senha
+
+
+def buscar_atual(conexao):
+    registro = conexao.execute("""
+        SELECT *
+        FROM senhas
+        WHERE status IN ('CHAMADA', 'EM_ATENDIMENTO')
+        ORDER BY id DESC
+        LIMIT 1
+    """).fetchone()
+
+    return serializar_senha(registro)
+
+
+def buscar_fila(conexao):
+    registros = conexao.execute("""
+        SELECT *
+        FROM senhas
+        WHERE status = 'AGUARDANDO'
+        ORDER BY id ASC
+    """).fetchall()
+
+    return [serializar_senha(item) for item in registros]
+
+
+def buscar_historico(conexao):
+    registros = conexao.execute("""
+        SELECT *
+        FROM senhas
+        WHERE status IN ('FINALIZADO', 'NAO_COMPARECEU')
+        ORDER BY id DESC
+        LIMIT 5
+    """).fetchall()
+
+    # Mantém a ordem cronológica: do mais antigo para o mais recente.
+    return [serializar_senha(item) for item in reversed(registros)]
+
+
+def registrar_auditoria(
+    conexao,
+    acao,
+    entidade,
+    entidade_id=None,
+    detalhes=None
+):
+    conexao.execute("""
+        INSERT INTO auditoria (
+            acao,
+            entidade,
+            entidade_id,
+            detalhes
+        )
+        VALUES (?, ?, ?, ?)
+    """, (
+        acao,
+        entidade,
+        entidade_id,
+        json.dumps(detalhes, ensure_ascii=False)
+        if detalhes is not None else None
+    ))
+
+
+def gerar_senha(conexao, prioridade):
+    resultado = conexao.execute("""
+        SELECT COALESCE(
+            MAX(CAST(SUBSTR(ticket, 3) AS INTEGER)),
+            0
+        ) + 1 AS proximo
+        FROM senhas
+        WHERE ticket LIKE ?
+    """, (prioridade + "%",)).fetchone()
+
+    return f"{prioridade}{resultado['proximo']:03d}"
 
 
 @app.route("/", methods=["GET"])
@@ -56,16 +119,28 @@ def health():
 
 @app.route("/api/atendimento", methods=["GET"])
 def buscar_atendimento():
-    return jsonify({
-        "current": current,
-        "fila": fila,
-        "historico": historico[-5:]
-    })
+    conexao = conectar()
+
+    try:
+        return jsonify({
+            "current": buscar_atual(conexao),
+            "fila": buscar_fila(conexao),
+            "historico": buscar_historico(conexao)
+        })
+
+    finally:
+        conexao.close()
 
 
 @app.route("/api/senhas", methods=["GET"])
 def listar_senhas():
-    return jsonify(fila)
+    conexao = conectar()
+
+    try:
+        return jsonify(buscar_fila(conexao))
+
+    finally:
+        conexao.close()
 
 
 @app.route("/api/senhas", methods=["POST"])
@@ -76,118 +151,370 @@ def emitir_senha():
     tipo = dados.get("type")
     prioridade = dados.get("priority", "SG")
 
-    if not nome or not tipo:
-        return jsonify({"erro": "Nome e tipo são obrigatórios."}), 400
+    if not isinstance(nome, str) or not nome.strip():
+        return jsonify({
+            "erro": "Nome é obrigatório."
+        }), 400
+
+    if not isinstance(tipo, str) or not tipo.strip():
+        return jsonify({
+            "erro": "Tipo de atendimento é obrigatório."
+        }), 400
 
     if prioridade not in ["SP", "SG", "SE"]:
-        return jsonify({"erro": "Prioridade inválida."}), 400
+        return jsonify({
+            "erro": "Prioridade inválida."
+        }), 400
 
-    senha = {
-        "ticket": gerar_senha(prioridade),
-        "name": nome,
-        "type": tipo,
-        "priority": prioridade,
-        "status": "AGUARDANDO"
-    }
+    conexao = conectar()
 
-    fila.append(senha)
+    try:
+        # Bloqueia temporariamente outras gravações para
+        # evitar a geração simultânea de senhas repetidas.
+        conexao.execute("BEGIN IMMEDIATE")
 
-    return jsonify(senha), 201
+        ticket = gerar_senha(conexao, prioridade)
+        data_emissao = agora()
+
+        cursor = conexao.execute("""
+            INSERT INTO senhas (
+                ticket,
+                name,
+                type,
+                priority,
+                status,
+                emitida_em
+            )
+            VALUES (?, ?, ?, ?, 'AGUARDANDO', ?)
+        """, (
+            ticket,
+            nome.strip(),
+            tipo.strip(),
+            prioridade,
+            data_emissao
+        ))
+
+        senha_id = cursor.lastrowid
+
+        registrar_auditoria(
+            conexao,
+            "EMISSAO_SENHA",
+            "senhas",
+            senha_id,
+            {"ticket": ticket}
+        )
+
+        conexao.commit()
+
+        registro = conexao.execute("""
+            SELECT * FROM senhas WHERE id = ?
+        """, (senha_id,)).fetchone()
+
+        return jsonify(serializar_senha(registro)), 201
+
+    except Exception:
+        conexao.rollback()
+        raise
+
+    finally:
+        conexao.close()
 
 
 @app.route("/api/senhas/<ticket>/chamar", methods=["PATCH"])
 def chamar_senha(ticket):
-    global current
+    conexao = conectar()
 
-    if current and current["status"] == "EM_ATENDIMENTO":
-        return jsonify({
-            "erro": "Finalize o atendimento atual antes de chamar outra senha."
-        }), 409
+    try:
+        conexao.execute("BEGIN IMMEDIATE")
 
-    senha = next(
-        (item for item in fila if item["ticket"] == ticket),
-        None
-    )
+        atual = buscar_atual(conexao)
 
-    if senha is None:
-        return jsonify({"erro": "Senha não encontrada."}), 404
+        if atual:
+            return (
+                jsonify({
+                    "erro": (
+                        "Resolva o atendimento atual antes de "
+                        "chamar outra senha."
+                    )
+                }),
+                409
+            )
 
-    if current:
-        registrar_historico(current, current["status"])
+        senha = conexao.execute("""
+            SELECT * FROM senhas
+            WHERE ticket = ? AND status = 'AGUARDANDO'
+        """, (ticket,)).fetchone()
 
-    fila.remove(senha)
+        if senha is None:
+            return jsonify({
+                "erro": "Senha não encontrada na fila."
+            }), 404
 
-    senha["status"] = "CHAMADA"
-    senha["chamadas"] = 1
-    senha["ultima_chamada"] = datetime.now().isoformat()
+        horario = agora()
 
-    current = senha
+        conexao.execute("""
+            UPDATE senhas
+            SET status = 'CHAMADA',
+                chamadas = 1,
+                chamada_em = ?
+            WHERE id = ?
+        """, (horario, senha["id"]))
 
-    return jsonify(current)
+        registrar_auditoria(
+            conexao,
+            "CHAMAR_SENHA",
+            "senhas",
+            senha["id"],
+            {"ticket": ticket}
+        )
+
+        conexao.commit()
+
+        atualizada = conexao.execute("""
+            SELECT * FROM senhas WHERE id = ?
+        """, (senha["id"],)).fetchone()
+
+        return jsonify(serializar_senha(atualizada))
+
+    except Exception:
+        conexao.rollback()
+        raise
+
+    finally:
+        conexao.close()
 
 
 @app.route("/api/atendimento/chamar-novamente", methods=["PATCH"])
 def chamar_novamente():
-    if not current:
-        return jsonify({"erro": "Não há atendimento atual."}), 404
+    conexao = conectar()
 
-    if current["status"] != "CHAMADA":
-        return jsonify({"erro": "A senha atual não pode ser chamada novamente."}), 409
+    try:
+        conexao.execute("BEGIN IMMEDIATE")
 
-    current["chamadas"] = current.get("chamadas", 1) + 1
-    current["ultima_chamada"] = datetime.now().isoformat()
+        atual = buscar_atual(conexao)
 
-    if current["chamadas"] >= 3:
-        registrar_historico(current, "NAO_COMPARECEU")
-        current.clear()
-        return jsonify({
-            "mensagem": "Paciente registrado como não compareceu."
-        })
+        if not atual:
+            return jsonify({
+                "erro": "Não há atendimento atual."
+            }), 404
 
-    return jsonify(current)
+        if atual["status"] != "CHAMADA":
+            return jsonify({
+                "erro": "A senha atual não pode ser chamada novamente."
+            }), 409
+
+        chamadas = atual["chamadas"] + 1
+        horario = agora()
+
+        if chamadas >= 3:
+            conexao.execute("""
+                UPDATE senhas
+                SET status = 'NAO_COMPARECEU',
+                    chamadas = ?,
+                    chamada_em = ?,
+                    finalizado_em = ?
+                WHERE id = ?
+            """, (
+                chamadas,
+                horario,
+                horario,
+                atual["id"]
+            ))
+
+            registrar_auditoria(
+                conexao,
+                "NAO_COMPARECEU",
+                "senhas",
+                atual["id"],
+                {"ticket": atual["ticket"]}
+            )
+
+            conexao.commit()
+
+            return jsonify({
+                "mensagem": "Paciente registrado como não compareceu."
+            })
+
+        conexao.execute("""
+            UPDATE senhas
+            SET chamadas = ?,
+                chamada_em = ?
+            WHERE id = ?
+        """, (
+            chamadas,
+            horario,
+            atual["id"]
+        ))
+
+        registrar_auditoria(
+            conexao,
+            "CHAMAR_NOVAMENTE",
+            "senhas",
+            atual["id"],
+            {"ticket": atual["ticket"], "chamadas": chamadas}
+        )
+
+        conexao.commit()
+
+        atualizada = conexao.execute("""
+            SELECT * FROM senhas WHERE id = ?
+        """, (atual["id"],)).fetchone()
+
+        return jsonify(serializar_senha(atualizada))
+
+    except Exception:
+        conexao.rollback()
+        raise
+
+    finally:
+        conexao.close()
 
 
 @app.route("/api/atendimento/nao-compareceu", methods=["PATCH"])
 def nao_compareceu():
-    global current
+    conexao = conectar()
 
-    if not current:
-        return jsonify({"erro": "Não há atendimento atual."}), 404
+    try:
+        conexao.execute("BEGIN IMMEDIATE")
 
-    registrar_historico(current, "NAO_COMPARECEU")
-    current = None
+        atual = buscar_atual(conexao)
 
-    return jsonify({"mensagem": "Não comparecimento registrado."})
+        if not atual:
+            return jsonify({
+                "erro": "Não há atendimento atual."
+            }), 404
+
+        horario = agora()
+
+        conexao.execute("""
+            UPDATE senhas
+            SET status = 'NAO_COMPARECEU',
+                finalizado_em = ?
+            WHERE id = ?
+        """, (horario, atual["id"]))
+
+        registrar_auditoria(
+            conexao,
+            "NAO_COMPARECEU",
+            "senhas",
+            atual["id"],
+            {"ticket": atual["ticket"]}
+        )
+
+        conexao.commit()
+
+        return jsonify({
+            "mensagem": "Não comparecimento registrado."
+        })
+
+    except Exception:
+        conexao.rollback()
+        raise
+
+    finally:
+        conexao.close()
 
 
 @app.route("/api/atendimento/iniciar", methods=["PATCH"])
 def iniciar_atendimento():
-    if not current:
-        return jsonify({"erro": "Não há senha chamada."}), 404
+    conexao = conectar()
 
-    if current["status"] != "CHAMADA":
-        return jsonify({"erro": "Não é possível iniciar este atendimento."}), 409
+    try:
+        conexao.execute("BEGIN IMMEDIATE")
 
-    current["status"] = "EM_ATENDIMENTO"
-    current["iniciado_em"] = datetime.now().isoformat()
+        atual = buscar_atual(conexao)
 
-    return jsonify(current)
+        if not atual:
+            return jsonify({
+                "erro": "Não há senha chamada."
+            }), 404
+
+        if atual["status"] != "CHAMADA":
+            return jsonify({
+                "erro": "Não é possível iniciar este atendimento."
+            }), 409
+
+        horario = agora()
+
+        conexao.execute("""
+            UPDATE senhas
+            SET status = 'EM_ATENDIMENTO',
+                iniciado_em = ?
+            WHERE id = ?
+        """, (horario, atual["id"]))
+
+        registrar_auditoria(
+            conexao,
+            "INICIAR_ATENDIMENTO",
+            "senhas",
+            atual["id"],
+            {"ticket": atual["ticket"]}
+        )
+
+        conexao.commit()
+
+        atualizada = conexao.execute("""
+            SELECT * FROM senhas WHERE id = ?
+        """, (atual["id"],)).fetchone()
+
+        return jsonify(serializar_senha(atualizada))
+
+    except Exception:
+        conexao.rollback()
+        raise
+
+    finally:
+        conexao.close()
 
 
 @app.route("/api/atendimento/finalizar", methods=["PATCH"])
 def finalizar_atendimento():
-    global current
+    conexao = conectar()
 
-    if not current:
-        return jsonify({"erro": "Não há atendimento em andamento."}), 404
+    try:
+        conexao.execute("BEGIN IMMEDIATE")
 
-    if current["status"] != "EM_ATENDIMENTO":
-        return jsonify({"erro": "O atendimento ainda não foi iniciado."}), 409
+        atual = buscar_atual(conexao)
 
-    registrar_historico(current, "FINALIZADO")
-    current = None
+        if not atual:
+            return jsonify({
+                "erro": "Não há atendimento em andamento."
+            }), 404
 
-    return jsonify({"mensagem": "Atendimento finalizado com sucesso."})
+        if atual["status"] != "EM_ATENDIMENTO":
+            return jsonify({
+                "erro": "O atendimento ainda não foi iniciado."
+            }), 409
+
+        horario = agora()
+
+        conexao.execute("""
+            UPDATE senhas
+            SET status = 'FINALIZADO',
+                finalizado_em = ?
+            WHERE id = ?
+        """, (horario, atual["id"]))
+
+        registrar_auditoria(
+            conexao,
+            "FINALIZAR_ATENDIMENTO",
+            "senhas",
+            atual["id"],
+            {"ticket": atual["ticket"]}
+        )
+
+        conexao.commit()
+
+        return jsonify({
+            "mensagem": "Atendimento finalizado com sucesso."
+        })
+
+    except Exception:
+        conexao.rollback()
+        raise
+
+    finally:
+        conexao.close()
 
 
 @app.route("/api/usuarios-externos", methods=["GET"])
@@ -197,7 +524,9 @@ def usuarios_externos():
             "https://jsonplaceholder.typicode.com/users",
             timeout=10
         )
+
         resposta.raise_for_status()
+
         return jsonify(resposta.json())
 
     except requests.RequestException:
@@ -207,4 +536,8 @@ def usuarios_externos():
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    app.run(
+        host="127.0.0.1",
+        port=5000,
+        debug=True
+    )
