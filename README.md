@@ -27,7 +27,7 @@ Desenvolver uma solução que facilite o gerenciamento de filas, organize a orde
 - React19
 - React DOM
 - Lucide React
-- 
+  
 ## Modelagem do sistema
 
 A modelagem do NassauTickets contempla diagramas que representam o funcionamento e a estrutura do sistema, incluindo:
