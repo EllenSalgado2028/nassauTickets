@@ -49,7 +49,6 @@ A modelagem do NassauTickets contempla diagramas que representam o funcionamento
 | Mateus Enrique | Desenvolvedor Interface | 01846550 |
 | Marcus Vinicios Souza de Pablo | Documentador | 01846641 |
 | Flavio José Rego da Silva Júnior | Desenvolvedor Lógica | 01790691 |
-| Roberto Salgado da Silva Júnior | Testador | 01821769 |
 
 ## Como executar o projeto
 
