@@ -1,0 +1,11 @@
+ backend/app.py                            |  16 [32m+[m[31m-[m
+ frontend/src/App.jsx                      | 164 [32m+++++++++++++++[m[31m-[m
+ frontend/src/components/Header/index.jsx  |  50 [32m++++[m[31m-[m
+ frontend/src/components/Sidebar/index.jsx | 108 [32m+++++++++[m[31m-[m
+ frontend/src/layouts/MainLayout/index.jsx |  43 [32m+++[m[31m-[m
+ frontend/src/pages/Atendimento/index.jsx  | 314 [32m++++++++++++++++++++++++++++[m[31m--[m
+ frontend/src/pages/EmissaoSenha/index.jsx | 217 [32m+++++++[m[31m--------------[m
+ frontend/src/services/ticketService.js    | 158 [32m++++++++[m[31m-------[m
+ frontend/src/styles/global.css            |  20 [32m++[m
+ frontend/vite.config.js                   |  18 [32m+[m[31m-[m
+ 10 files changed, 858 insertions(+), 250 deletions(-)
