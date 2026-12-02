@@ -1,75 +1,101 @@
-import { currentPatient, waitingPatients, historyPatients } from '../data/mockData';
 
-const esperar = (ms = 400) => new Promise(resolve => setTimeout(resolve, ms));
+async function api(caminho, opcoes = {}) {
+  const resposta = await fetch(caminho, {
+    ...opcoes,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...opcoes.headers,
+    },
+  });
 
-// ---- Formato da senha: YYMMDD-PPSQ (ex: 261003-SP001) ----
-const pad = n => String(n).padStart(2, '0');
-const prefixoData = () => {
-  const d = new Date();
-  return `${pad(d.getFullYear() % 100)}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
-};
-const gerarNumero = (tipo, seq) => `${prefixoData()}-${tipo}${String(seq).padStart(3, '0')}`;
-const agora = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const dados = await resposta.json().catch(() => ({}));
 
-// ---- "Banco" em memória, alimentado pelo mockData e convertido para o formato novo ----
-// Quando o back existir, tudo daqui até o fim da seção some e cada função vira um fetch.
-const tipoDe = p => (p.type === 'Retirada de resultados' ? 'SE' : p.priority === 'Normal' ? 'SG' : 'SP');
-const ESTADO_ANTIGO = { Aguardando: 'AGUARDANDO', Chamado: 'CHAMADA', 'Em atendimento': 'EM_ATENDIMENTO', Finalizado: 'ATENDIDA' };
+  if (!resposta.ok) {
+    throw new Error(
+      dados.erro ||
+      dados.mensagem ||
+      `Erro na comunicação com o servidor (${resposta.status}).`
+    );
+  }
 
-const contadores = { SP: 0, SG: 0, SE: 0 };
-const semente = [...[...historyPatients].reverse(), currentPatient, ...waitingPatients].map(p => {
-  const tipo = tipoDe(p);
-  contadores[tipo] += 1;
-  return { ...p, priority: tipo, status: ESTADO_ANTIGO[p.status], ticket: gerarNumero(tipo, contadores[tipo]) };
-});
-
-const banco = {
-  current: semente[historyPatients.length],
-  fila: semente.slice(historyPatients.length + 1),
-  historico: semente.slice(0, historyPatients.length).reverse(),
-};
-
-// ---- Funções usadas pelas telas ----
-export async function buscarAtendimento() {
-  await esperar();
-  return structuredClone(banco);
+  return dados;
 }
 
-export async function emitirSenha({ name, type, priority }) {
-  await esperar();
-  contadores[priority] += 1;
-  const senha = {
-    ticket: gerarNumero(priority, contadores[priority]),
-    name, // o CPF digitado não é guardado (LGPD)
-    type,
-    priority,
-    time: agora(),
-    status: 'AGUARDANDO',
-  };
-  banco.fila.push(senha);
-  return structuredClone(senha);
+// Autenticação
+export function fazerLogin(usuario, senha, guiche) {
+  return api('/api/login', {
+    method: 'POST',
+    body: JSON.stringify({ usuario, senha, guiche }),
+  });
 }
 
-export async function chamarSenha(ticket) {
-  await esperar();
-  const i = banco.fila.findIndex(p => p.ticket === ticket);
-  if (i === -1) throw new Error('Essa senha não está mais na fila.');
-  const [senha] = banco.fila.splice(i, 1);
-  banco.current = { ...senha, status: 'CHAMADA' };
-  return structuredClone(banco.current);
+export function fazerLogout() {
+  return api('/api/logout', {
+    method: 'POST',
+  });
 }
 
-export async function iniciarAtendimento() {
-  await esperar();
-  if (!['CHAMADA', 'CHAMADA_NOVAMENTE'].includes(banco.current.status)) throw new Error('A senha atual não está chamada.');
-  banco.current = { ...banco.current, status: 'EM_ATENDIMENTO' };
-  return structuredClone(banco.current);
+export function buscarUsuarioAtual() {
+  return api('/api/auth/me');
 }
 
-export async function finalizarAtendimento() {
-  await esperar();
-  if (banco.current.status !== 'EM_ATENDIMENTO') throw new Error('A senha atual não está em atendimento.');
-  banco.current = { ...banco.current, status: 'ATENDIDA' };
-  banco.historico.unshift(banco.current);
-  return structuredClone(banco.current);
+// Cadastro de usuários (gestor)
+export function cadastrarUsuario(dados) {
+  return api('/api/usuarios', {
+    method: 'POST',
+    body: JSON.stringify(dados),
+  });
+}
+
+// Atendimento
+export function buscarAtendimento() {
+  return api('/api/atendimento');
+}
+
+export function chamarSenha() {
+  return api('/api/atendimento/chamar-proxima', {
+    method: 'PATCH',
+  });
+}
+
+export function chamarNovamente() {
+  return api('/api/atendimento/chamar-novamente', {
+    method: 'PATCH',
+  });
+}
+
+export function registrarNaoComparecimento() {
+  return api('/api/atendimento/nao-compareceu', {
+    method: 'PATCH',
+  });
+}
+
+export function iniciarAtendimento() {
+  return api('/api/atendimento/iniciar', {
+    method: 'PATCH',
+  });
+}
+
+export function finalizarAtendimento() {
+  return api('/api/atendimento/finalizar', {
+    method: 'PATCH',
+  });
+}
+
+// Emissão pública de senhas
+export function emitirSenha(dados) {
+  return api('/api/senhas', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: dados.name,
+      type: dados.type,
+      priority: dados.priority,
+    }),
+  });
+}
+
+// Painel público
+export function buscarPainel() {
+  return api('/api/painel');
 }

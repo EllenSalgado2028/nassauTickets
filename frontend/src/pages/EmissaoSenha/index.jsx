@@ -1,104 +1,51 @@
-import { useState, useEffect } from 'react';
 
+import { useState } from 'react';
 import { Ticket, Check, UserRound, RotateCcw } from 'lucide-react';
 
 import Input from '../../components/Input';
 import Select from '../../components/Select';
 import Button from '../../components/Button';
 import PriorityBadge from '../../components/PriorityBadge';
-import PatientQueue from '../../components/PatientQueue';
 
-import { buscarAtendimento, emitirSenha } from '../../services/ticketService';
+import { emitirSenha } from '../../services/ticketService';
 import { TIPOS } from '../../constants/senha';
 
 const emptyForm = {
   name: '',
-  identification: '',
   type: '',
-  priority: 'SG'
+  priority: 'SG',
 };
 
 export default function EmissaoSenha() {
   const [form, setForm] = useState(emptyForm);
   const [ticket, setTicket] = useState(null);
   const [errors, setErrors] = useState({});
-  const [fila, setFila] = useState([]);
   const [sending, setSending] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
-  useEffect(() => {
-    buscarAtendimento()
-      .then(dados => setFila(dados.fila))
-      .catch(() => setSubmitError('Não foi possível carregar a fila.'));
-  }, []);
+  function atualizarCampo(campo, valor) {
+    setForm((anterior) => ({
+      ...anterior,
+      [campo]: valor,
+    }));
 
-  const formatCPF = value => {
-    return value
-      .replace(/\D/g, '')
-      .slice(0, 11)
-      .replace(/(\d{3})(\d)/, '$1.$2')
-      .replace(/(\d{3})(\d)/, '$1.$2')
-      .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
-  };
+    setErrors((anterior) => ({
+      ...anterior,
+      [campo]: '',
+    }));
+  }
 
-  const field = key => ({
-    value: form[key],
-
-    onChange: e => {
-      const value =
-        key === 'identification'
-          ? formatCPF(e.target.value)
-          : key === 'name'
-            ? e.target.value.replace(/[0-9]/g, '')
-            : e.target.value;
-
-      setForm({ ...form, [key]: value });
-      setErrors({ ...errors, [key]: '' });
-    },
-
-    onBlur: () => {
-      if (key === 'name' && !form.name.trim()) {
-        setErrors({
-          ...errors,
-          name: 'Informe o nome do paciente.'
-        });
-      }
-
-      if (key === 'identification' && !form.identification) {
-        setErrors({
-          ...errors,
-          identification: 'Informe o CPF ou documento de identificação.'
-        });
-      }
-
-      if (key === 'type' && !form.type) {
-        setErrors({
-          ...errors,
-          type: 'Selecione o tipo de atendimento.'
-        });
-      }
-    }
-  });
-
-  const emit = async e => {
-    e.preventDefault();
+  async function emit(event) {
+    event.preventDefault();
 
     const nextErrors = {
-      name:
-        !form.name.trim()
-          ? 'Informe o nome do paciente.'
-          : form.name.trim().split(/\s+/).length < 2
-            ? 'Informe o nome e o sobrenome do paciente.'
-            : '',
-
-      identification:
-        !/^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(form.identification)
-          ? 'Informe um CPF válido no formato 000.000.000-00.'
-          : '',
+      name: !form.name.trim()
+        ? 'Informe o nome do paciente.'
+        : '',
 
       type: !form.type
         ? 'Selecione o tipo de atendimento.'
-        : ''
+        : '',
     };
 
     setErrors(nextErrors);
@@ -109,27 +56,39 @@ export default function EmissaoSenha() {
 
     setSending(true);
     setSubmitError('');
+    setTicket(null);
 
     try {
-      const senha = await emitirSenha(form);
-      setTicket(senha);
-      const dados = await buscarAtendimento();
-      setFila(dados.fila);
-    } catch {
-      setSubmitError('Não foi possível emitir a senha. Tente novamente.');
+      const resposta = await emitirSenha({
+        name: form.name.trim(),
+        type: form.type,
+        priority: form.priority,
+      });
+
+      setTicket(resposta);
+      setForm(emptyForm);
+    } catch (error) {
+      setSubmitError(error.message || 'Não foi possível emitir a senha. Tente novamente.');
     } finally {
       setSending(false);
     }
-  };
+  }
+
+  function limparFormulario() {
+    setForm(emptyForm);
+    setErrors({});
+    setSubmitError('');
+    setTicket(null);
+  }
 
   return (
-    <>
+    <div className="public-emission">
       <div className="page-heading">
         <div>
           <div className="eyebrow">RECEPÇÃO DO LABORATÓRIO</div>
           <h1>Emissão de senha</h1>
           <p>
-            Preencha os dados do paciente para preparar uma senha de atendimento.
+            Preencha os dados abaixo para gerar uma senha de atendimento.
           </p>
         </div>
       </div>
@@ -142,10 +101,7 @@ export default function EmissaoSenha() {
                 <UserRound size={18} />
                 Dados do paciente
               </h2>
-
-              <p>
-                Os campos com <span className="required">*</span> são obrigatórios.
-              </p>
+              <p>Informe os dados necessários para a emissão.</p>
             </div>
           </div>
 
@@ -154,56 +110,39 @@ export default function EmissaoSenha() {
               id="patient-name"
               label="Nome do paciente"
               placeholder="Digite o nome completo"
-              autoComplete="off"
-              required
+              autoComplete="name"
+              value={form.name}
+              onChange={(event) => atualizarCampo('name', event.target.value)}
               error={errors.name}
-              {...field('name')}
-            />
-
-            <Input
-              id="identification"
-              label="CPF / Identificação"
-              placeholder="Digite o CPF ou documento de identificação"
               required
-              error={errors.identification}
-              hint="Utilize apenas dados fictícios nesta demonstração."
-              {...field('identification')}
             />
 
-            <div className="form-row">
-              <Select
-                id="service-type"
-                label="Tipo de atendimento"
-                required
-                error={errors.type}
-                options={[
-                  {
-                    value: '',
-                    label: 'Selecionar atendimento'
-                  },
-                  ...[
-                    'Coleta de exames',
-                    'Exame laboratorial',
-                    'Retirada de resultados'
-                  ].map(value => ({
-                    value,
-                    label: value
-                  }))
-                ]}
-                {...field('type')}
-              />
+            <Select
+              id="service-type"
+              label="Tipo de atendimento"
+              required
+              value={form.type}
+              onChange={(event) => atualizarCampo('type', event.target.value)}
+              error={errors.type}
+              options={[
+                { value: '', label: 'Selecionar atendimento' },
+                { value: 'Coleta de exames', label: 'Coleta de exames' },
+                { value: 'Exame laboratorial', label: 'Exame laboratorial' },
+                { value: 'Retirada de resultados', label: 'Retirada de resultados' },
+              ]}
+            />
 
-              <Select
-                id="priority"
-                label="Tipo de senha"
-                required
-                options={Object.keys(TIPOS).map(value => ({
-                  value,
-                  label: `${value} · ${TIPOS[value]}`
-                }))}
-                {...field('priority')}
-              />
-            </div>
+            <Select
+              id="priority"
+              label="Tipo de senha"
+              required
+              value={form.priority}
+              onChange={(event) => atualizarCampo('priority', event.target.value)}
+              options={Object.keys(TIPOS).map((value) => ({
+                value,
+                label: `${value} · ${TIPOS[value]}`,
+              }))}
+            />
 
             {submitError && (
               <div className="field-error" role="alert">
@@ -215,11 +154,7 @@ export default function EmissaoSenha() {
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => {
-                  setForm(emptyForm);
-                  setErrors({});
-                  setTicket(null);
-                }}
+                onClick={limparFormulario}
               >
                 <RotateCcw size={15} />
                 Limpar
@@ -243,10 +178,9 @@ export default function EmissaoSenha() {
                 <Ticket size={18} />
                 Senha gerada
               </h2>
-
               <p>
                 {ticket
-                  ? 'Prévia da senha de atendimento.'
+                  ? 'Senha emitida com sucesso.'
                   : 'A senha aparecerá aqui após a emissão.'}
               </p>
             </div>
@@ -285,7 +219,7 @@ export default function EmissaoSenha() {
 
               <div className="ticket-success">
                 <Check size={16} />
-                Senha de demonstração emitida
+                Senha emitida com sucesso
               </div>
             </div>
           ) : (
@@ -298,15 +232,12 @@ export default function EmissaoSenha() {
 
               <p>
                 Preencha os dados ao lado.
-                <br />
                 A prévia da senha será exibida neste espaço.
               </p>
             </div>
           )}
         </section>
       </div>
-
-      <PatientQueue patients={fila} />
-    </>
+    </div>
   );
 }

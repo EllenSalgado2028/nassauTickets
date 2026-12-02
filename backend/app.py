@@ -149,24 +149,23 @@ def registrar_auditoria(
     ))
 
 
+
 def descartar_fila_encerrada(conexao):
     """
-    Descarta senhas que ficaram aguardando após o encerramento
-    do expediente ou que pertencem a dias anteriores.
+    Descarta senhas aguardando de dias anteriores.
+    Após as 17h, também descarta as senhas do dia atual.
     """
 
     momento = agora()
+    limite = momento.strftime("%Y-%m-%d")
 
-    if momento.hour >= 17:
-        limite = momento.strftime("%Y-%m-%d")
-    else:
-        limite = momento.strftime("%Y-%m-%d")
+    comparador = "<=" if momento.hour >= 17 else "<"
 
-    registros = conexao.execute("""
+    registros = conexao.execute(f"""
         SELECT id, ticket
         FROM senhas
         WHERE status = 'AGUARDANDO'
-          AND SUBSTR(emitida_em, 1, 10) <= ?
+          AND SUBSTR(emitida_em, 1, 10) {comparador} ?
     """, (limite,)).fetchall()
 
     for registro in registros:
@@ -187,6 +186,7 @@ def descartar_fila_encerrada(conexao):
                 "motivo": "Senha aguardando no encerramento do expediente."
             }
         )
+
 
 
 def gerar_senha(conexao, prioridade):
