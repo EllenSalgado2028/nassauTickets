@@ -19,7 +19,6 @@ O NassauTickets tem como objetivo organizar a emissão de senhas, o gerenciament
 | Mateus Enrique | Desenvolvedor — Interface | Desenvolvimento e organização da interface do sistema. |
 | Marcus Vinícios Souza de Pablo | Documentador | Apoio na elaboração e manutenção da documentação. |
 | Flávio José Rêgo da Silva Júnior | Desenvolvedor — Lógica | Desenvolvimento da lógica e funcionalidades do sistema. |
-| Roberto Salgado da Silva Júnior | Testador | Verificação das funcionalidades e identificação de possíveis erros. |
 
 ---
 
